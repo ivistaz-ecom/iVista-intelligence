@@ -2,14 +2,16 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Activity,
   AlertTriangle,
   ChevronDown,
-  RefreshCw,
+  Loader2,
 } from "lucide-react";
 
+import { PageSpeedReportingRecommendationsSection } from "@/components/ai-reporting-recommendations/pagespeed-reporting-recommendations-section";
+import { ServiceAiAuditCard } from "@/components/ai-reporting-recommendations/service-ai-audit-card";
 import { DashboardLayout } from "@/components/layout/dashboard-layout";
 import { ProjectWorkspaceControls } from "@/components/project-workspace/project-workspace-controls";
 import { Button } from "@/components/ui/button";
@@ -33,7 +35,7 @@ import { cn } from "@/utils/cn";
 
 const emptySiteReport = {
   generatedAt: null,
-  pageLimit: 8,
+  pageLimit: 20,
   pages: [],
   requestedUrl: "",
 };
@@ -383,7 +385,15 @@ function formatDateTime(value) {
   }).format(new Date(value));
 }
 
-function PageScoresTable({ currentPage, onPageChange, pages, projectId }) {
+function PageScoresTable({
+  currentPage,
+  isAuditingUrl,
+  onPageChange,
+  onSelectPage,
+  pages,
+  projectId,
+  selectedPageUrl,
+}) {
   const pageCount = Math.max(Math.ceil(pages.length / PAGE_SIZE), 1);
   const startIndex = currentPage * PAGE_SIZE;
   const visiblePages = pages.slice(startIndex, startIndex + PAGE_SIZE);
@@ -391,9 +401,10 @@ function PageScoresTable({ currentPage, onPageChange, pages, projectId }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>All Pages</CardTitle>
+        <CardTitle>Your PageSpeed audits</CardTitle>
         <CardDescription>
-          Mobile and desktop PageSpeed scores for top pages from GA4.
+          Every URL you run is saved here with the date and time. Select a row,
+          then use the AI Audit card above to analyze that page.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -403,61 +414,79 @@ function PageScoresTable({ currentPage, onPageChange, pages, projectId }) {
               <TableHeader>
                 <TableRow>
                   <TableHead>Page</TableHead>
+                  <TableHead>Saved at</TableHead>
                   <TableHead>Mobile</TableHead>
                   <TableHead>Desktop</TableHead>
                   <TableHead>Issues</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {visiblePages.map((page) => (
-                  <TableRow
-                    className="cursor-pointer transition-colors hover:bg-cyan-50/60"
-                    key={page.url}
-                  >
-                    <TableCell>
-                      <Link
-                        className="block max-w-xl"
-                        href={`/page-speed-insights/details?${new URLSearchParams({
-                          projectId,
-                          url: page.url,
-                        }).toString()}`}
-                      >
-                        <p className="font-semibold text-zinc-950">{page.path}</p>
-                        <p className="truncate text-xs text-zinc-500">{page.url}</p>
-                      </Link>
-                    </TableCell>
-                    <TableCell>
-                      <span
-                        className={cn(
-                          "inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ring-1",
-                          getScoreStyle(page.mobile?.scores?.performance)
-                        )}
-                      >
-                        {page.scanStatus === "queued"
-                          ? "Queued"
-                          : formatScore(page.mobile?.scores?.performance)}
-                      </span>
-                    </TableCell>
-                    <TableCell>
-                      <span
-                        className={cn(
-                          "inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ring-1",
-                          getScoreStyle(page.desktop?.scores?.performance)
-                        )}
-                      >
-                        {page.scanStatus === "running"
-                          ? "Running"
-                          : formatScore(page.desktop?.scores?.performance)}
-                      </span>
-                    </TableCell>
-                    <TableCell>
-                      <span className="inline-flex items-center gap-1 rounded-full bg-zinc-100 px-2.5 py-1 text-xs font-semibold text-zinc-700">
-                        <AlertTriangle className="h-3.5 w-3.5" />
-                        {getIssueCount(page.mobile) + getIssueCount(page.desktop)}
-                      </span>
-                    </TableCell>
-                  </TableRow>
-                ))}
+                {visiblePages.map((page) => {
+                  const isSelected = selectedPageUrl === page.url;
+
+                  return (
+                    <TableRow
+                      className={cn(
+                        "cursor-pointer transition-colors hover:bg-cyan-50/60",
+                        isSelected ? "bg-cyan-50 ring-1 ring-inset ring-cyan-200" : ""
+                      )}
+                      key={page.url}
+                      onClick={() => onSelectPage?.(page.url)}
+                    >
+                      <TableCell>
+                        <div className="max-w-xl">
+                          <p className="font-semibold text-zinc-950">{page.path}</p>
+                          <p className="truncate text-xs text-zinc-500">{page.url}</p>
+                          <div className="mt-2">
+                            <Link
+                              className="rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-cyan-800 ring-1 ring-cyan-100 hover:bg-cyan-50"
+                              href={`/page-speed-insights/details?${new URLSearchParams({
+                                projectId,
+                                url: page.url,
+                              }).toString()}`}
+                              onClick={(event) => event.stopPropagation()}
+                            >
+                              Open details
+                            </Link>
+                          </div>
+                        </div>
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-sm text-zinc-600">
+                        {page.auditedAt ? formatDateTime(page.auditedAt) : "--"}
+                      </TableCell>
+                      <TableCell>
+                        <span
+                          className={cn(
+                            "inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ring-1",
+                            getScoreStyle(page.mobile?.scores?.performance)
+                          )}
+                        >
+                          {page.scanStatus === "queued"
+                            ? "Queued"
+                            : formatScore(page.mobile?.scores?.performance)}
+                        </span>
+                      </TableCell>
+                      <TableCell>
+                        <span
+                          className={cn(
+                            "inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ring-1",
+                            getScoreStyle(page.desktop?.scores?.performance)
+                          )}
+                        >
+                          {page.scanStatus === "running"
+                            ? "Running"
+                            : formatScore(page.desktop?.scores?.performance)}
+                        </span>
+                      </TableCell>
+                      <TableCell>
+                        <span className="inline-flex items-center gap-1 rounded-full bg-zinc-100 px-2.5 py-1 text-xs font-semibold text-zinc-700">
+                          <AlertTriangle className="h-3.5 w-3.5" />
+                          {getIssueCount(page.mobile) + getIssueCount(page.desktop)}
+                        </span>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
               </TableBody>
             </Table>
 
@@ -489,8 +518,14 @@ function PageScoresTable({ currentPage, onPageChange, pages, projectId }) {
             ) : null}
           </div>
         ) : (
-          <div className="rounded-xl bg-zinc-50 p-10 text-center text-sm font-medium text-zinc-500">
-            Saved PageSpeed data will appear here after the first insights run.
+          <div className="rounded-2xl border border-dashed border-zinc-200 bg-zinc-50 p-10 text-center">
+            <p className="text-base font-semibold text-zinc-950">
+              No PageSpeed audits saved yet
+            </p>
+            <p className="mt-2 text-sm text-zinc-500">
+              Enter a page URL above and run PageSpeed to store mobile and
+              desktop results for this project.
+            </p>
           </div>
         )}
       </CardContent>
@@ -732,21 +767,44 @@ export function SelectedPageDetails({ page }) {
 export function PageSpeedInsightsPage() {
   const searchParams = useSearchParams();
   const projectIdParam = searchParams.get("projectId");
+  const pageUrlParam = searchParams.get("url");
   const [projects, setProjects] = useState([]);
   const [selectedProjectId, setSelectedProjectId] = useState("");
   const [url, setUrl] = useState("");
   const [siteReport, setSiteReport] = useState(emptySiteReport);
   const [currentPage, setCurrentPage] = useState(0);
+  const [selectedPageUrl, setSelectedPageUrl] = useState("");
+  const [showAiAudit, setShowAiAudit] = useState(false);
+  const [pageUrlInput, setPageUrlInput] = useState("");
+  const [isAuditingUrl, setIsAuditingUrl] = useState(false);
+  const [isLoadingSavedAudits, setIsLoadingSavedAudits] = useState(false);
   const [isLoadingProjects, setIsLoadingProjects] = useState(true);
-  const [isLoadingInsights, setIsLoadingInsights] = useState(false);
-  const [hasCheckedSavedReport, setHasCheckedSavedReport] = useState(false);
   const [confirmAction, setConfirmAction] = useState(null);
   const [error, setError] = useState("");
-  const initialScanKey = useRef("");
 
   const selectedProject = useMemo(
     () => projects.find((project) => project.id === selectedProjectId) || null,
     [projects, selectedProjectId]
+  );
+  const savedPages = useMemo(
+    () =>
+      [...siteReport.pages]
+        .filter(
+          (page) =>
+            page.source === "custom-url" ||
+            Boolean(page.auditedAt && page.mobile && page.desktop)
+        )
+        .sort((firstPage, secondPage) => {
+          const firstDate = new Date(firstPage.auditedAt || 0).getTime();
+          const secondDate = new Date(secondPage.auditedAt || 0).getTime();
+
+          return secondDate - firstDate;
+        }),
+    [siteReport.pages]
+  );
+  const selectedPage = useMemo(
+    () => savedPages.find((page) => page.url === selectedPageUrl) || null,
+    [savedPages, selectedPageUrl]
   );
 
   useEffect(() => {
@@ -794,24 +852,26 @@ export function PageSpeedInsightsPage() {
     setUrl(project?.website || "");
     setSiteReport(emptySiteReport);
     setCurrentPage(0);
-    setHasCheckedSavedReport(false);
+    setSelectedPageUrl("");
+    setShowAiAudit(false);
+    setPageUrlInput("");
     setError("");
   }
 
-  const startInsightsScan = useCallback(async () => {
-    if (!selectedProjectId || !url || !selectedProject?.ga4PropertyId) {
+  async function runCustomUrlAudit() {
+    if (!selectedProjectId || !pageUrlInput.trim()) {
       return;
     }
 
-    setIsLoadingInsights(true);
+    setIsAuditingUrl(true);
     setError("");
 
     try {
       const response = await fetch("/api/page-speed-insights", {
         body: JSON.stringify({
-          action: "start-scan",
+          action: "audit-url",
+          pageUrl: pageUrlInput.trim(),
           projectId: selectedProjectId,
-          propertyId: selectedProject.ga4PropertyId,
           url,
         }),
         cache: "no-store",
@@ -823,20 +883,21 @@ export function PageSpeedInsightsPage() {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error || "Unable to start PageSpeed scan.");
+        throw new Error(data.error || "Unable to run PageSpeed for this URL.");
       }
 
-      setSiteReport((currentReport) => ({
-        ...currentReport,
-        scanStatus: data.scanStatus || "running",
-      }));
+      setSiteReport(data.report || emptySiteReport);
+      setSelectedPageUrl(data.page?.url || "");
+      setPageUrlInput("");
     } catch (auditError) {
-      console.error("PageSpeed audit error:", auditError);
+      console.error("Custom PageSpeed audit error:", auditError);
       setError(auditError.message);
+    } finally {
+      setIsAuditingUrl(false);
     }
-  }, [selectedProject, selectedProjectId, url]);
+  }
 
-  async function stopAndClearInsights() {
+  async function clearSavedAudits() {
     if (!selectedProjectId) {
       return;
     }
@@ -868,11 +929,9 @@ export function PageSpeedInsightsPage() {
         scanStatus: "idle",
       });
       setCurrentPage(0);
-      setIsLoadingInsights(false);
-      setHasCheckedSavedReport(true);
-      initialScanKey.current = selectedProjectId;
+      setSelectedPageUrl("");
     } catch (clearError) {
-      console.error("PageSpeed stop and clear error:", clearError);
+      console.error("PageSpeed clear audits error:", clearError);
       setError(clearError.message);
     }
   }
@@ -886,8 +945,7 @@ export function PageSpeedInsightsPage() {
 
     Promise.resolve()
       .then(() => {
-        setIsLoadingInsights(true);
-        setHasCheckedSavedReport(false);
+        setIsLoadingSavedAudits(true);
         setError("");
 
         return fetch(
@@ -914,7 +972,24 @@ export function PageSpeedInsightsPage() {
       .then((data) => {
         setSiteReport(data);
         setCurrentPage(0);
-        setIsLoadingInsights(data.scanStatus === "running");
+        setSelectedPageUrl((currentUrl) => {
+          if (
+            pageUrlParam &&
+            data.pages?.some((page) => page.url === pageUrlParam)
+          ) {
+            return pageUrlParam;
+          }
+
+          if (currentUrl && data.pages?.some((page) => page.url === currentUrl)) {
+            return currentUrl;
+          }
+
+          const firstReadyPage = data.pages?.find(
+            (page) => page.mobile && page.desktop
+          );
+
+          return firstReadyPage?.url || data.pages?.[0]?.url || "";
+        });
       })
       .catch((loadError) => {
         if (loadError.name === "AbortError") {
@@ -928,76 +1003,14 @@ export function PageSpeedInsightsPage() {
       })
       .finally(() => {
         if (!controller.signal.aborted) {
-          setHasCheckedSavedReport(true);
+          setIsLoadingSavedAudits(false);
         }
       });
 
     return () => {
       controller.abort();
     };
-  }, [selectedProjectId, url]);
-
-  useEffect(() => {
-    if (!selectedProjectId || !url || siteReport.scanStatus !== "running") {
-      return undefined;
-    }
-
-    const intervalId = window.setInterval(() => {
-      fetch(
-        `/api/page-speed-insights?url=${encodeURIComponent(
-          url
-        )}&mode=site&projectId=${encodeURIComponent(selectedProjectId)}`,
-        {
-          cache: "no-store",
-        }
-      )
-        .then(async (response) => {
-          const data = await response.json();
-
-          if (!response.ok) {
-            throw new Error(data.error || "Unable to refresh PageSpeed progress.");
-          }
-
-          return data;
-        })
-        .then((data) => {
-          setSiteReport(data);
-          setIsLoadingInsights(data.scanStatus === "running");
-        })
-        .catch((pollError) => {
-          console.error("PageSpeed progress poll error:", pollError);
-        });
-    }, 5000);
-
-    return () => {
-      window.clearInterval(intervalId);
-    };
-  }, [selectedProjectId, siteReport.scanStatus, url]);
-
-  useEffect(() => {
-    if (
-      isLoadingInsights ||
-      !hasCheckedSavedReport ||
-      !selectedProject?.ga4PropertyId ||
-      !selectedProjectId ||
-      !url ||
-      siteReport.pages.length > 0 ||
-      initialScanKey.current === selectedProjectId
-    ) {
-      return;
-    }
-
-    initialScanKey.current = selectedProjectId;
-    startInsightsScan();
-  }, [
-    hasCheckedSavedReport,
-    isLoadingInsights,
-    selectedProject,
-    selectedProjectId,
-    siteReport.pages.length,
-    startInsightsScan,
-    url,
-  ]);
+  }, [pageUrlParam, selectedProjectId, url]);
 
   return (
     <DashboardLayout eyebrow="PageSpeed Insights">
@@ -1020,68 +1033,76 @@ export function PageSpeedInsightsPage() {
           showDateRange={false}
         />
 
+        <ServiceAiAuditCard
+          contextLabel={
+            selectedPage
+              ? `Selected page: ${selectedPage.path}`
+              : "Select a saved audit below to run AI analysis for that URL."
+          }
+          description="Analyze mobile and desktop PageSpeed data for the selected page, identify performance issues, and get prioritized fixes with predicted score improvements."
+          disabled={!selectedPage?.mobile || !selectedPage?.desktop || isAuditingUrl}
+          isActive={showAiAudit}
+          onToggle={() => setShowAiAudit((current) => !current)}
+          title="PageSpeed AI Audit"
+        />
+
         <Card className="overflow-hidden border-cyan-100 bg-linear-to-br from-white via-white to-cyan-50/60">
           <CardHeader>
-            <CardTitle>Saved PageSpeed Insights</CardTitle>
+            <CardTitle>Check page speed</CardTitle>
             <CardDescription>
-              Cached report data is reused from the database to reduce API cost.
-              Use Re-insights only when you want to recrawl the site.
+              Enter any page URL to run mobile and desktop PageSpeed audits.
+              Results are saved to your project database for AI analysis.
             </CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-4">
             <div className="grid gap-4 xl:grid-cols-[1fr_auto] xl:items-end">
-              <div className="rounded-2xl border border-cyan-100 bg-white p-4">
-                <p className="text-xs font-semibold uppercase tracking-wide text-zinc-400">
-                  Crawl source
-                </p>
-                <p className="mt-1 truncate text-sm font-semibold text-zinc-950">
-                  {url || "Select a project with a website"}
-                </p>
-                <p className="mt-2 text-xs leading-5 text-zinc-500">
-                  First insights run and every Re-insights action can take time
-                  because mobile and desktop audits are run for multiple pages.
-                </p>
-                <p className="mt-2 text-xs font-semibold text-cyan-950">
-                  Last saved: {formatDateTime(siteReport.updatedAt || siteReport.generatedAt)}
-                </p>
-              </div>
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <Button
-                  className="h-11 rounded-xl border-red-200 bg-white text-red-700 hover:bg-red-50"
-                  disabled={!selectedProjectId}
-                  onClick={() => setConfirmAction("stop-clear")}
-                  variant="outline"
-                >
-                  Stop & Clear
-                </Button>
-                <Button
-                  className="h-11 rounded-xl bg-linear-to-r from-cyan-950 to-zinc-950 shadow-lg shadow-cyan-950/10"
-                  disabled={!url || !selectedProject?.ga4PropertyId || isLoadingInsights}
-                  onClick={() => setConfirmAction("reinsights")}
-                >
-                  <RefreshCw
-                    className={cn("h-4 w-4", isLoadingInsights ? "animate-spin" : "")}
-                  />
-                  {isLoadingInsights ? "Recrawling..." : "Re-insights"}
-                </Button>
-              </div>
+              <label className="block">
+                <span className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                  Page URL
+                </span>
+                <input
+                  className="mt-1.5 h-11 w-full rounded-xl border border-zinc-200 bg-white px-3 text-sm font-medium outline-none transition-all placeholder:text-zinc-400 focus:border-cyan-300 focus:ring-4 focus:ring-cyan-100"
+                  disabled={!selectedProjectId || isAuditingUrl}
+                  onChange={(event) => setPageUrlInput(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      runCustomUrlAudit();
+                    }
+                  }}
+                  placeholder={
+                    url
+                      ? `${url}/about or https://example.com/page`
+                      : "https://example.com/page"
+                  }
+                  value={pageUrlInput}
+                />
+              </label>
+              <Button
+                className="h-11 rounded-xl bg-linear-to-r from-cyan-950 to-zinc-950 shadow-lg shadow-cyan-950/10"
+                disabled={!selectedProjectId || !pageUrlInput.trim() || isAuditingUrl}
+                onClick={runCustomUrlAudit}
+              >
+                {isAuditingUrl ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Activity className="h-4 w-4" />
+                )}
+                {isAuditingUrl ? "Running PageSpeed..." : "Run PageSpeed"}
+              </Button>
+            </div>
+            <div className="flex justify-end">
+              <Button
+                className="h-10 rounded-xl border-red-200 bg-white text-red-700 hover:bg-red-50"
+                disabled={!selectedProjectId || savedPages.length === 0}
+                onClick={() => setConfirmAction("clear")}
+                variant="outline"
+              >
+                Clear all saved audits
+              </Button>
             </div>
           </CardContent>
         </Card>
-
-        {selectedProject ? (
-          <Card>
-            <CardContent className="flex flex-col gap-2 p-4 text-sm text-zinc-600 sm:flex-row sm:items-center sm:justify-between">
-              <span>
-                Selected project{" "}
-                <strong className="font-semibold text-zinc-950">
-                  {selectedProject.name}
-                </strong>
-              </span>
-              <span className="font-medium">{selectedProject.website}</span>
-            </CardContent>
-          </Card>
-        ) : null}
 
         {error ? (
           <Card>
@@ -1091,43 +1112,60 @@ export function PageSpeedInsightsPage() {
           </Card>
         ) : null}
 
-        {isLoadingInsights ? (
+        {isAuditingUrl ? (
           <Card>
-            <CardContent className="flex h-48 items-center justify-center gap-2 text-sm font-medium text-zinc-500">
-              <Activity className="h-4 w-4 animate-pulse" />
-              Running mobile and desktop audits for top GA4 pages...
+            <CardContent className="flex h-32 items-center justify-center gap-2 text-sm font-medium text-zinc-500">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Running mobile and desktop PageSpeed for the entered URL...
             </CardContent>
           </Card>
         ) : null}
 
-        <PageScoresTable
-          currentPage={currentPage}
-          onPageChange={setCurrentPage}
-          pages={siteReport.pages}
-          projectId={selectedProjectId}
-        />
+        {isLoadingSavedAudits ? (
+          <Card>
+            <CardContent className="flex h-32 items-center justify-center gap-2 text-sm font-medium text-zinc-500">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Loading saved audits...
+            </CardContent>
+          </Card>
+        ) : null}
+
+        {!isLoadingSavedAudits ? (
+          <PageScoresTable
+            currentPage={currentPage}
+            isAuditingUrl={isAuditingUrl}
+            onPageChange={setCurrentPage}
+            onSelectPage={(pageUrl) => {
+              setSelectedPageUrl(pageUrl);
+              setShowAiAudit(false);
+            }}
+            pages={savedPages}
+            projectId={selectedProjectId}
+            selectedPageUrl={selectedPageUrl}
+          />
+        ) : null}
+
+        {showAiAudit && selectedPage ? (
+          <PageSpeedReportingRecommendationsSection
+            embedded
+            isActive={showAiAudit}
+            isLoading={isAuditingUrl}
+            key={selectedPage.url}
+            page={selectedPage}
+            projectName={selectedProject?.name}
+          />
+        ) : null}
       </div>
       <ConfirmActionModal
-        confirmLabel="Run Re-insights"
-        description="This will start a fresh PageSpeed run for the top GA4 pages. Mobile and desktop audits are run for every page, so this can take time."
-        isOpen={confirmAction === "reinsights"}
+        confirmLabel="Clear saved audits"
+        description="This will remove all saved PageSpeed audit data for this project."
+        isOpen={confirmAction === "clear"}
         onClose={() => setConfirmAction(null)}
         onConfirm={() => {
           setConfirmAction(null);
-          startInsightsScan();
+          clearSavedAudits();
         }}
-        title="Run fresh PageSpeed insights?"
-      />
-      <ConfirmActionModal
-        confirmLabel="Stop & Clear"
-        description="This will stop the active PageSpeed run and remove the saved PageSpeed data for this project. You can run Re-insights again to start from fresh data."
-        isOpen={confirmAction === "stop-clear"}
-        onClose={() => setConfirmAction(null)}
-        onConfirm={() => {
-          setConfirmAction(null);
-          stopAndClearInsights();
-        }}
-        title="Stop and clear PageSpeed data?"
+        title="Clear saved PageSpeed audits?"
         tone="danger"
       />
     </DashboardLayout>

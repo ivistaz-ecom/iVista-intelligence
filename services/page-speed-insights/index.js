@@ -1,5 +1,6 @@
 const API_URL = "https://www.googleapis.com/pagespeedonline/v5/runPagespeed";
 const DEFAULT_TOP_PAGE_LIMIT = 20;
+const PAGE_SCAN_CONCURRENCY = 3;
 const EXCLUDED_PAGE_PATTERNS = [
   "privacy",
   "terms",
@@ -78,7 +79,7 @@ function getAuditValue(audits, key) {
   };
 }
 
-function normalizeUrl(url) {
+export function normalizeUrl(url) {
   const value = url?.trim();
 
   if (!value) {
@@ -92,13 +93,35 @@ function normalizeUrl(url) {
   return `https://${value}`;
 }
 
-function getPathLabel(url) {
+export function getPathLabel(url) {
   try {
     const parsedUrl = new URL(url);
     return parsedUrl.pathname === "/" ? "Homepage" : parsedUrl.pathname;
   } catch {
     return url;
   }
+}
+
+export function resolveAuditUrl(pageUrl, siteUrl = "") {
+  const value = pageUrl?.trim();
+
+  if (!value) {
+    return "";
+  }
+
+  if (/^https?:\/\//i.test(value)) {
+    return normalizeUrl(value);
+  }
+
+  if (value.startsWith("/") && siteUrl) {
+    try {
+      return new URL(value, normalizeUrl(siteUrl)).href;
+    } catch {
+      return normalizeUrl(value);
+    }
+  }
+
+  return normalizeUrl(value);
 }
 
 export function isUsefulAuditPage(url) {
@@ -261,6 +284,40 @@ export async function getPageSpeedInsights({ strategy = "mobile", url }) {
   return normalizePageSpeedResponse(data, strategy);
 }
 
+async function auditPage(page) {
+  const [mobile, desktop] = await Promise.all([
+    getStrategyResult(page.url, "mobile"),
+    getStrategyResult(page.url, "desktop"),
+  ]);
+
+  return {
+    desktop,
+    mobile,
+    path: page.path || getPathLabel(page.url),
+    source: page.source || "top-pages",
+    topPageStats: page.topPageStats || null,
+    url: page.url,
+  };
+}
+
+async function mapWithConcurrency(items, concurrency, mapper) {
+  const results = new Array(items.length);
+  let nextIndex = 0;
+
+  async function worker() {
+    while (nextIndex < items.length) {
+      const currentIndex = nextIndex;
+      nextIndex += 1;
+      results[currentIndex] = await mapper(items[currentIndex], currentIndex);
+    }
+  }
+
+  const workerCount = Math.min(concurrency, items.length) || 1;
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+
+  return results;
+}
+
 export async function getPageSpeedSiteInsights({
   pages,
   url,
@@ -272,23 +329,11 @@ export async function getPageSpeedSiteInsights({
     }))
     .filter((page) => page.url && isUsefulAuditPage(page.url))
     .slice(0, DEFAULT_TOP_PAGE_LIMIT);
-  const auditedPages = [];
-
-  for (const page of urls) {
-    const [mobile, desktop] = await Promise.all([
-      getStrategyResult(page.url, "mobile"),
-      getStrategyResult(page.url, "desktop"),
-    ]);
-
-    auditedPages.push({
-      desktop,
-      mobile,
-      path: page.path || getPathLabel(page.url),
-      source: page.source || "top-pages",
-      topPageStats: page.topPageStats || null,
-      url: page.url,
-    });
-  }
+  const auditedPages = await mapWithConcurrency(
+    urls,
+    PAGE_SCAN_CONCURRENCY,
+    auditPage
+  );
 
   return {
     generatedAt: new Date().toISOString(),
@@ -297,3 +342,5 @@ export async function getPageSpeedSiteInsights({
     source: "analytics-top-pages",
   };
 }
+
+export { DEFAULT_TOP_PAGE_LIMIT, PAGE_SCAN_CONCURRENCY };

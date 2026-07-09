@@ -1,9 +1,13 @@
 import { NextResponse } from "next/server";
 
 import {
+  DEFAULT_TOP_PAGE_LIMIT,
+  PAGE_SCAN_CONCURRENCY,
   getPageSpeedInsights,
   getPageSpeedSiteInsights,
+  getPathLabel,
   isUsefulAuditPage,
+  resolveAuditUrl,
 } from "@/services/page-speed-insights";
 import {
   deletePageSpeedReportFromFirestore,
@@ -30,12 +34,31 @@ function isScanActive(projectId, token) {
   return scanJobs.get(projectId) === token;
 }
 
+async function mapWithConcurrency(items, concurrency, mapper) {
+  const results = new Array(items.length);
+  let nextIndex = 0;
+
+  async function worker() {
+    while (nextIndex < items.length) {
+      const currentIndex = nextIndex;
+      nextIndex += 1;
+      results[currentIndex] = await mapper(items[currentIndex], currentIndex);
+    }
+  }
+
+  const workerCount = Math.min(concurrency, items.length) || 1;
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+
+  return results;
+}
+
 async function prepareTopPagesReport({ projectId, propertyId, url }) {
   const topPages = propertyId
-    ? await getGoogleAnalyticsTopPageUrls(propertyId, url)
+    ? await getGoogleAnalyticsTopPageUrls(propertyId, url, DEFAULT_TOP_PAGE_LIMIT)
     : [{ path: "Homepage", url }];
   const pages = topPages
     .filter((topPage) => isUsefulAuditPage(topPage.url))
+    .slice(0, DEFAULT_TOP_PAGE_LIMIT)
     .map((topPage) => ({
       desktop: null,
       mobile: null,
@@ -52,6 +75,7 @@ async function prepareTopPagesReport({ projectId, propertyId, url }) {
 
   return savePageSpeedReportToFirestore(projectId, {
     generatedAt: new Date().toISOString(),
+    pageLimit: DEFAULT_TOP_PAGE_LIMIT,
     pages,
     requestedUrl: url,
     scanStatus: "running",
@@ -75,9 +99,11 @@ async function scanPageSpeedReportInBackground({ projectId, propertyId, url }) {
       return;
     }
 
-    for (const page of preparedReport.pages || []) {
+    const pages = preparedReport.pages || [];
+
+    await mapWithConcurrency(pages, PAGE_SCAN_CONCURRENCY, async (page) => {
       if (!isScanActive(projectId, scanToken)) {
-        return;
+        return null;
       }
 
       await updatePageSpeedReportPageInFirestore(projectId, {
@@ -93,14 +119,16 @@ async function scanPageSpeedReportInBackground({ projectId, propertyId, url }) {
       ).pages;
 
       if (!isScanActive(projectId, scanToken)) {
-        return;
+        return null;
       }
 
       await updatePageSpeedReportPageInFirestore(projectId, {
         ...auditedPage,
         scanStatus: "completed",
       });
-    }
+
+      return auditedPage;
+    });
 
     if (!isScanActive(projectId, scanToken)) {
       return;
@@ -230,6 +258,58 @@ export async function POST(request) {
       return NextResponse.json({
         ...report,
         fromCache: false,
+      });
+    }
+
+    if (action === "audit-url") {
+      if (!projectId || !body.pageUrl) {
+        return NextResponse.json(
+          {
+            error: "Project ID and page URL are required.",
+          },
+          { status: 400 }
+        );
+      }
+
+      const resolvedUrl = resolveAuditUrl(body.pageUrl, url);
+
+      if (!resolvedUrl || !isUsefulAuditPage(resolvedUrl)) {
+        return NextResponse.json(
+          {
+            error: "Enter a valid page URL to audit.",
+          },
+          { status: 400 }
+        );
+      }
+
+      const pageEntry = {
+        desktop: null,
+        mobile: null,
+        path: getPathLabel(resolvedUrl),
+        scanStatus: "running",
+        source: "custom-url",
+        url: resolvedUrl,
+      };
+
+      await updatePageSpeedReportPageInFirestore(projectId, pageEntry);
+
+      const [auditedPage] = (
+        await getPageSpeedSiteInsights({
+          pages: [pageEntry],
+          url: resolvedUrl,
+        })
+      ).pages;
+
+      const savedReport = await updatePageSpeedReportPageInFirestore(projectId, {
+        ...auditedPage,
+        auditedAt: new Date().toISOString(),
+        scanStatus: "completed",
+        source: "custom-url",
+      });
+
+      return NextResponse.json({
+        page: auditedPage,
+        report: savedReport,
       });
     }
 

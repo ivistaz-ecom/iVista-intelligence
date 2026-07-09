@@ -23,6 +23,8 @@ import {
 
 import { ResponsiveChart } from "@/components/charts/responsive-chart";
 
+import { SearchConsoleReportingRecommendationsSection } from "@/components/ai-reporting-recommendations/search-console-reporting-recommendations-section";
+import { ServiceAiAuditCard } from "@/components/ai-reporting-recommendations/service-ai-audit-card";
 import { DashboardLayout } from "@/components/layout/dashboard-layout";
 import { ProjectWorkspaceControls } from "@/components/project-workspace/project-workspace-controls";
 import { Button } from "@/components/ui/button";
@@ -339,6 +341,7 @@ export function GoogleSearchConsolePage() {
   const [isLoadingProjects, setIsLoadingProjects] = useState(true);
   const [isLoadingSearchConsole, setIsLoadingSearchConsole] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [showAiAudit, setShowAiAudit] = useState(false);
   const [error, setError] = useState("");
 
   const selectedProject = useMemo(
@@ -509,6 +512,16 @@ export function GoogleSearchConsolePage() {
           onProjectChange={handleProjectChange}
           projects={projects}
           selectedProjectId={selectedProjectId}
+          toolAction={
+            <Button
+              disabled={!selectedSiteUrl || isLoadingSearchConsole}
+              onClick={() => setRefreshKey((current) => current + 1)}
+              variant="outline"
+            >
+              <RefreshCw className="h-4 w-4" />
+              {isLoadingSearchConsole ? "Loading..." : "Refresh"}
+            </Button>
+          }
         />
 
         {error ? (
@@ -543,16 +556,25 @@ export function GoogleSearchConsolePage() {
           </Card>
         ) : (
           <>
-            <div className="flex justify-end">
-              <Button
-                disabled={!selectedProject || isLoadingSearchConsole}
-                onClick={() => setRefreshKey((current) => current + 1)}
-                variant="outline"
-              >
-                <RefreshCw className="h-4 w-4" />
-                {isLoadingSearchConsole ? "Loading..." : "Refresh"}
-              </Button>
-            </div>
+            <ServiceAiAuditCard
+              contextLabel={`Analyzing Search Console data for ${searchConsole.dateRange?.startDate || "selected start"} to ${searchConsole.dateRange?.endDate || "selected end"}.`}
+              description="Analyze the selected date range, identify CTR and ranking issues, and get AI recommendations to improve organic clicks, query visibility, and landing-page performance."
+              disabled={isLoadingSearchConsole}
+              isActive={showAiAudit}
+              isLoading={isLoadingSearchConsole}
+              onToggle={() => setShowAiAudit((current) => !current)}
+              title="Search Console AI Audit"
+            />
+
+            {showAiAudit ? (
+              <SearchConsoleReportingRecommendationsSection
+                embedded
+                isActive={showAiAudit}
+                isLoading={isLoadingSearchConsole}
+                projectName={selectedProject?.name}
+                searchConsole={searchConsole}
+              />
+            ) : null}
 
             <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               {metrics.map((metric) => (
