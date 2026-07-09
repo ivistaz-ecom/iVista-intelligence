@@ -88,9 +88,11 @@ export function ProjectWorkspaceControls({
   isLoadingProjects = false,
   metaLabel,
   metaValue,
+  onProjectChange,
   projects,
   selectedProjectId,
   showDateRange = true,
+  toolAction = null,
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -194,7 +196,9 @@ export function ProjectWorkspaceControls({
           </div>
         </div>
 
-        {showDateRange ? (
+        {showDateRange || toolAction ? (
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            {showDateRange ? (
           <div className="relative">
           <button
             className="flex h-12 min-w-80 items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white px-4 text-left text-sm font-medium text-zinc-800 shadow-sm transition-colors hover:bg-zinc-50"
@@ -352,6 +356,9 @@ export function ProjectWorkspaceControls({
               </div>
             </div>
           ) : null}
+          </div>
+            ) : null}
+            {toolAction ? <div className="flex shrink-0">{toolAction}</div> : null}
           </div>
         ) : null}
       </div>

@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Activity } from "lucide-react";
+import { Activity, ArrowLeft } from "lucide-react";
 
+import { PageSpeedReportingRecommendationsSection } from "@/components/ai-reporting-recommendations/pagespeed-reporting-recommendations-section";
+import { ServiceAiAuditCard } from "@/components/ai-reporting-recommendations/service-ai-audit-card";
 import { DashboardLayout } from "@/components/layout/dashboard-layout";
 import { SelectedPageDetails } from "@/components/page-speed-insights/page-speed-insights-page";
 import { buttonVariants } from "@/components/ui/button";
@@ -23,6 +25,7 @@ export function PageSpeedInsightsDetailPage() {
   const [siteReport, setSiteReport] = useState(emptySiteReport);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
+  const [showAiAudit, setShowAiAudit] = useState(false);
 
   const selectedProject = useMemo(
     () => projects.find((project) => project.id === projectId) || null,
@@ -119,6 +122,16 @@ export function PageSpeedInsightsDetailPage() {
           </Link>
         </div>
 
+        {selectedPage?.mobile && selectedPage?.desktop ? (
+          <ServiceAiAuditCard
+            contextLabel={`Analyzing PageSpeed data for ${selectedPage.path}.`}
+            description="Review Lighthouse issues for this URL and get AI recommendations to improve mobile and desktop performance scores."
+            isActive={showAiAudit}
+            onToggle={() => setShowAiAudit((current) => !current)}
+            title="PageSpeed AI Audit"
+          />
+        ) : null}
+
         {isLoading ? (
           <Card>
             <CardContent className="flex h-48 items-center justify-center gap-2 text-sm font-medium text-zinc-500">
@@ -150,6 +163,17 @@ export function PageSpeedInsightsDetailPage() {
         ) : null}
 
         <SelectedPageDetails page={selectedPage} />
+
+        {showAiAudit && selectedPage?.mobile && selectedPage?.desktop ? (
+          <PageSpeedReportingRecommendationsSection
+            embedded
+            isActive={showAiAudit}
+            isLoading={isLoading}
+            key={selectedPage.url}
+            page={selectedPage}
+            projectName={selectedProject?.name}
+          />
+        ) : null}
       </div>
     </DashboardLayout>
   );

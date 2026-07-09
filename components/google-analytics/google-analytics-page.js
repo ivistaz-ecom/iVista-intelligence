@@ -26,6 +26,8 @@ import {
 
 import { ResponsiveChart } from "@/components/charts/responsive-chart";
 
+import { Ga4ReportingRecommendationsSection } from "@/components/ai-reporting-recommendations/ga4-reporting-recommendations-section";
+import { ServiceAiAuditCard } from "@/components/ai-reporting-recommendations/service-ai-audit-card";
 import { DashboardLayout } from "@/components/layout/dashboard-layout";
 import { ProjectWorkspaceControls } from "@/components/project-workspace/project-workspace-controls";
 import { Button } from "@/components/ui/button";
@@ -348,8 +350,10 @@ function PageDetailsTable({ pages }) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {pages.map((page) => (
-                <TableRow key={`${page.pageTitle}-${page.screenClass}`}>
+              {pages.map((page, index) => (
+                <TableRow
+                  key={`${page.pageTitle || "untitled"}-${page.screenClass || "unset"}-${index}`}
+                >
                   <TableCell className="max-w-sm font-medium text-zinc-950">
                     {page.pageTitle}
                   </TableCell>
@@ -384,6 +388,7 @@ export function GoogleAnalyticsPage() {
   const [isLoadingProjects, setIsLoadingProjects] = useState(true);
   const [isLoadingAnalytics, setIsLoadingAnalytics] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [showAiAudit, setShowAiAudit] = useState(false);
   const [error, setError] = useState("");
 
   const selectedProject = useMemo(
@@ -574,6 +579,16 @@ export function GoogleAnalyticsPage() {
           onProjectChange={handleProjectChange}
           projects={projects}
           selectedProjectId={selectedProjectId}
+          toolAction={
+            <Button
+              disabled={!selectedProject?.ga4PropertyId || isLoadingAnalytics}
+              onClick={() => setRefreshKey((current) => current + 1)}
+              variant="outline"
+            >
+              <RefreshCw className="h-4 w-4" />
+              {isLoadingAnalytics ? "Loading..." : "Refresh"}
+            </Button>
+          }
         />
 
         {error ? (
@@ -609,16 +624,25 @@ export function GoogleAnalyticsPage() {
           </Card>
         ) : (
           <>
-            <div className="flex justify-end">
-              <Button
-                disabled={!selectedProject || isLoadingAnalytics}
-                onClick={() => setRefreshKey((current) => current + 1)}
-                variant="outline"
-              >
-                <RefreshCw className="h-4 w-4" />
-                {isLoadingAnalytics ? "Loading..." : "Refresh"}
-              </Button>
-            </div>
+            <ServiceAiAuditCard
+              contextLabel={`Analyzing GA4 data for ${analytics.dateRange?.startDate || "selected start"} to ${analytics.dateRange?.endDate || "selected end"}.`}
+              description="Analyze the selected date range, identify traffic and engagement issues, and get AI recommendations to improve sessions, bounce rate, and conversions."
+              disabled={isLoadingAnalytics}
+              isActive={showAiAudit}
+              isLoading={isLoadingAnalytics}
+              onToggle={() => setShowAiAudit((current) => !current)}
+              title="GA4 AI Audit"
+            />
+
+            {showAiAudit ? (
+              <Ga4ReportingRecommendationsSection
+                analytics={analytics}
+                embedded
+                isActive={showAiAudit}
+                isLoading={isLoadingAnalytics}
+                projectName={selectedProject?.name}
+              />
+            ) : null}
 
             <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
               {metrics.map((metric) => (
